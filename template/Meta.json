@@ -1,0 +1,31 @@
+{
+	"version": 1,
+	"uniqueId": 4269266416,
+	"songName": "base",
+	"performedBy": [],
+	"writtenBy": [],
+	"seed": 2549301052,
+	"tempo": 120,
+	"customTempoSections": [],
+	"beatOffset": 0,
+	"startSongOffset": 0,
+	"endSongOffset": 0,
+	"uEAssetName": "base",
+	"originalAudioFileHash": "380a7e426bbcf331cab2e689e8430071",
+	"originalAudioFilePath": "C:/dsd music manager/base.mp3",
+	"analyseResult":
+	{
+		"bAnalyseSuccessful": false,
+		"bFoundTempo": false,
+		"bFoundOffset": false,
+		"tempo": 0,
+		"beatOffset": 0,
+		"fitQuality": 0,
+		"errorCode":
+		{
+			"code": 0,
+			"messageKey": "None",
+			"message": ""
+		}
+	}
+}

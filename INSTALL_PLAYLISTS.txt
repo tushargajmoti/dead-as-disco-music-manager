@@ -1,0 +1,24 @@
+GAME MUSIC MANAGER - PLAYLIST PATCH v1
+
+Replace these files in your current working project:
+  backend.py
+  frontend/src/App.jsx
+  frontend/src/App.css
+
+Features:
+- Create playlists in the app.
+- Add/remove imported songs.
+- Reorder playlist songs.
+- Play a playlist's first cached song.
+- Delete playlists.
+- Export a .bjpl file to the game's Saved\Playlists folder.
+- Uses the custom-song .bjpl binary structure observed in the supplied game-created playlist.
+
+The export uses the transient Pagoda song-catalog object-reference form observed in the supplied custom playlist. This is the first real export implementation; test the generated playlist in-game before relying on it for all songs.
+
+Build/test:
+  .venv\Scripts\python.exe backend.py
+  npm --prefix frontend run build
+  npm run electron
+
+The existing ArrowVortex/import/Meta.json code is unchanged by this patch.

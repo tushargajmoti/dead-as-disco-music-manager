@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node / Electron
+node_modules/
+frontend/node_modules/
+
+# Build output
+dist/
+build/
+release/
+
+# Downloaded/generated music
+output/
+preview/
+
+# Generated files
+*.log
+
+# Environment / secrets
+.env
+.env.*
+
+# Python generated executables
+*.exe
+
+# Generated test output
+playlist_research/test_output/
+playlist_generator/output/
+
+# Audio files
+*.mp3
+*.ogg
+*.wav
+*.flac
+
+# IDE
+.vscode/
+.idea/
+config.json
+
+# Research / experimental code
+playlist_research/
+playlist_generator/
+
+# Local configuration
+config.json
+bjpl_format_test.py
+
+playlists/

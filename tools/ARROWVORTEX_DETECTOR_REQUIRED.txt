@@ -1,0 +1,11 @@
+Place the tested ArrowVortex detector executable here:
+
+    tools/arrowvortex_detector.exe
+
+The Python backend invokes it during song import and reads:
+
+    Final BPM        : <number>
+    Offset           : <number> ms
+    Fitness          : <number>
+
+The current detector executable from ArrowVortexResearch is expected.

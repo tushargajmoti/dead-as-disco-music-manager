@@ -1,0 +1,33 @@
+GAME MUSIC MANAGER - PREVIEW PLAYER PATCH
+
+Files to replace:
+  backend.py
+  frontend/src/App.jsx
+  frontend/src/App.css
+
+What this adds:
+  - Preview/play button on online search results.
+  - Persistent player with play/pause, seek, duration, and volume.
+  - Source-audio cache outside the game's ImportedSongs folder.
+  - HTTP Range streaming so seeking works.
+  - Imported songs remember their cached source through a local manifest.
+  - Existing ArrowVortex/Meta.json import flow is unchanged.
+
+Important:
+  The game's Audio.ogg is NOT used by the player.
+  The downloaded source audio is cached under the backend DATA_DIR/preview folder.
+
+Development test:
+  1. Replace the three files above.
+  2. Start backend:
+       .venv\Scripts\python.exe backend.py
+  3. Build frontend:
+       npm --prefix frontend run build
+  4. Start Electron:
+       npm run electron
+
+The uploaded frontend archive included node_modules, but this patch does not include them.
+If the frontend build says 'vite is not recognized', run:
+       npm --prefix frontend install
+then:
+       npm --prefix frontend run build

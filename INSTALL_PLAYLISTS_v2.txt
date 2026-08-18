@@ -1,0 +1,23 @@
+Game Music Manager - Playlist Patch v2
+
+Replace these 3 files in the project:
+  backend.py
+  frontend/src/App.jsx
+  frontend/src/App.css
+
+What is fixed/added:
+- New Playlist opens an in-app dialog instead of relying on window.prompt.
+- Right-click a search result or an already-imported song to get an Add to Playlist menu.
+- Existing imported songs can be added from the Imported view or playlist editor.
+- Playlist creation and song additions persist in the app's playlist JSON files.
+- Game playlist export now uses the actual game playlist directory:
+  %LOCALAPPDATA%\Pagoda\Saved\Playlists
+  (for this machine: C:\Users\dk083\AppData\Local\Pagoda\Saved\Playlists)
+- Export refuses to export songs that have not been imported into the game.
+- Settings displays the actual game playlist directory.
+- Existing ArrowVortex/import/player code is otherwise untouched.
+
+After replacement:
+  .venv\Scripts\python.exe backend.py
+  npm --prefix frontend run build
+  npm run electron

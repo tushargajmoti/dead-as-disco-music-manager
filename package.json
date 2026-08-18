@@ -1,0 +1,59 @@
+{
+  "name": "game-music-manager",
+  "version": "1.0.0",
+  "description": "Game Music Manager",
+  "main": "electron-main.cjs",
+  "author": "Game Music Manager",
+  "license": "UNLICENSED",
+  "scripts": {
+    "frontend:build": "npm --prefix frontend run build",
+    "electron": "electron .",
+    "start": "npm run frontend:build && electron .",
+    "dist": "npm run frontend:build && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^43.4.0",
+    "electron-builder": "^26.15.3"
+  },
+  "build": {
+    "appId": "com.gamemusicmanager.app",
+    "productName": "Game Music Manager",
+    "executableName": "Game Music Manager",
+
+    "directories": {
+      "output": "release"
+    },
+
+    "files": [
+      "electron-main.cjs",
+      "package.json"
+    ],
+
+    "extraResources": [
+      {
+        "from": "dist/GameMusicManagerBackend",
+        "to": "backend"
+      },
+      {
+        "from": "frontend/dist",
+        "to": "frontend/dist"
+      },
+      {
+        "from": "runtime",
+        "to": "runtime"
+      }
+    ],
+
+    "win": {
+      "target": "nsis",
+      "artifactName": "Game-Music-Manager-Setup-${version}.${ext}"
+    },
+
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}
