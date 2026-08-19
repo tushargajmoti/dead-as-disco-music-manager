@@ -255,76 +255,280 @@ def _u32(value):
     return int(value).to_bytes(4, "little", signed=False)
 
 
-def _ue_string(value):
-    raw = str(value).encode("utf-8") + b"\x00"
+def _read_u32(data, offset):
+    return int.from_bytes(data[offset:offset + 4], "little", signed=False)
+
+
+def _locate_bjpl_songs(data):
+    songs = data.find(b"Songs\x00")
+    if songs < 0:
+        raise ValueError("Base BJPL template is missing the Songs property.")
+    array_prop = data.find(b"ArrayProperty\x00", songs)
+    object_prop = data.find(b"ObjectProperty\x00", array_prop)
+    if array_prop < 0 or object_prop < 0:
+        raise ValueError("Base BJPL template has an invalid Songs structure.")
+    header = object_prop + len(b"ObjectProperty\x00")
+    song_start = header + 13
+    none = data.find(b"None\x00", song_start)
+    if none < 0:
+        raise ValueError("Base BJPL template is missing the None marker.")
+    return header, song_start, none
+
+
+def _extract_bjpl_reference_prefix(data):
+    start = data.find(b"/Engine/")
+    if start < 0:
+        raise ValueError("Base BJPL template has no song reference.")
+    end = data.find(b"\x00", start)
+    if end < 0:
+        raise ValueError("Base BJPL song reference is not terminated.")
+    reference = data[start:end].decode("utf-8")
+    dot = reference.rfind(".")
+    if dot < 0:
+        raise ValueError("Could not determine the song reference prefix.")
+    return reference[:dot + 1]
+
+
+def _build_bjpl_song_entry(reference_prefix, song_name):
+    reference = reference_prefix + str(song_name)
+    raw = reference.encode("utf-8") + b"\x00"
     return _u32(len(raw)) + raw
 
 
-def build_bjpl(name, song_names):
-    """Serialize the UE-style .bjpl structure observed in the supplied game file.
-
-    The custom-song playlist sample stores each song as an ObjectProperty string
-    pointing at the transient Pagoda song catalog subsystem. We reproduce that
-    structure for imported custom songs.
-    """
-    import uuid as _uuid
+def _build_bjpl_uid_tail(songs):
     out = bytearray()
-    out += _u32(2)
-    out += b"\x00"
-    out += _ue_string("UniqueID")
-    out += _ue_string("StructProperty")
-    out += _u32(1)
-    out += _ue_string("Guid")
-    out += _u32(1)
-    out += _ue_string("/Script/CoreUObject")
     out += _u32(0)
-    out += _u32(0x10)
-    out += _uuid.uuid4().bytes_le + b"\x31"
-
-    out += _ue_string("Name")
-    out += _ue_string("StrProperty")
-    out += _u32(0)
-    out += _u32(12)
-    out += b"\x00"
-    out += _ue_string(name)
-
-    out += _ue_string("Songs")
-    out += _ue_string("ArrayProperty")
-    out += _u32(1)
-    out += _ue_string("ObjectProperty")
-    element_bytes = []
-    # This is the path form used by the custom playlist supplied by the user.
-    prefix = (
-        "/Engine/Transient.GameEngine_2147482571:"
-        "GI_PagodaGameInstance_C_2147482509."
-        "PagodaSongCatalogSubsystem_2147482331."
-    )
-    for song_name in song_names:
-        element_bytes.append(_ue_string(prefix + str(song_name)))
-    payload = _u32(len(song_names)) + b"".join(element_bytes)
-    out += _u32(0)
-    out += _u32(len(payload))
-    out += b"\x00"
-    out += payload
-
-    out += _ue_string("None")
-    out += _u32(0)
-    out += _u32(1)
-    out += _u32(4269266416)
-    out += _u32(4)
+    out += _u32(len(songs))
+    for index, song in enumerate(songs):
+        out += _u32(int(song["unique_id"]))
+        out += _u32(index)
     return bytes(out)
+
+
+def _replace_bjpl_playlist_name(data, playlist_name):
+    """
+    Replace the BJPL playlist Name with variable length.
+
+    Verified game-generated layout:
+
+        [4 bytes reserved/zero]
+        [4 bytes PropertySize]
+        [1 byte  ArrayIndex]
+        [4 bytes FStringSize]
+        [Name bytes]
+        [00]
+
+    For a 10-byte name:
+        PropertySize = 15
+        ArrayIndex   = 0
+        FStringSize  = 11
+
+    Both size fields are resized; the one-byte ArrayIndex is preserved.
+    """
+    import struct
+
+    name_prop = data.find(b"Name\x00")
+    if name_prop < 0:
+        raise ValueError("Base BJPL template has no playlist Name property.")
+
+    region_start = name_prop + len(b"Name\x00")
+
+    # The base template's existing name is used to locate the real Songs
+    # property. This avoids accidentally treating the word "Songs" inside
+    # a new playlist name as the Songs property.
+    search_end = data.find(b"Songs\x00", region_start)
+    if search_end < 0:
+        raise ValueError("Base BJPL template has no Songs property.")
+
+    # Locate the existing playlist-name string in the Name-property region.
+    region = data[region_start:search_end]
+    candidates = []
+    candidate_start = None
+
+    for i, value in enumerate(region):
+        if 32 <= value <= 126:
+            if candidate_start is None:
+                candidate_start = i
+        elif candidate_start is not None:
+            candidates.append(region[candidate_start:i])
+            candidate_start = None
+
+    if candidate_start is not None:
+        candidates.append(region[candidate_start:])
+
+    candidates = [item for item in candidates if item != b"StrProperty"]
+
+    if not candidates:
+        raise ValueError(
+            "Could not locate the playlist name in the base BJPL template."
+        )
+
+    old_name = candidates[-1]
+    position = data.find(old_name, region_start, search_end)
+
+    if position < 0:
+        raise ValueError("Could not locate the playlist name bytes.")
+
+    # The actual Songs property begins after the old name in the template.
+    songs_prop = data.find(
+        b"Songs\x00",
+        position + len(old_name) + 1,
+    )
+    if songs_prop < 0:
+        raise ValueError("Could not locate the Songs property after playlist name.")
+
+    try:
+        new_name = str(playlist_name).encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise ValueError(
+            "Playlist names currently support ASCII characters only."
+        ) from exc
+
+    if not 1 <= len(new_name) <= 255:
+        raise ValueError(
+            f"Playlist name must be 1-255 ASCII bytes. Received {len(new_name)}."
+        )
+
+    property_size_pos = position - 9
+    array_index_pos = position - 5
+    fstring_size_pos = position - 4
+
+    if property_size_pos < region_start:
+        raise ValueError("Invalid playlist Name property layout.")
+
+    old_property_size = int.from_bytes(
+        data[property_size_pos:property_size_pos + 4],
+        "little",
+        signed=False,
+    )
+    old_array_index = data[array_index_pos]
+    old_fstring_size = int.from_bytes(
+        data[fstring_size_pos:fstring_size_pos + 4],
+        "little",
+        signed=False,
+    )
+
+    expected_old_fstring_size = len(old_name) + 1
+    expected_old_property_size = len(old_name) + 5
+
+    if old_fstring_size != expected_old_fstring_size:
+        raise ValueError(
+            "Existing playlist Name FString is inconsistent: "
+            f"stored={old_fstring_size}, expected={expected_old_fstring_size}."
+        )
+
+    if old_property_size != expected_old_property_size:
+        raise ValueError(
+            "Existing playlist Name property size is inconsistent: "
+            f"stored={old_property_size}, expected={expected_old_property_size}."
+        )
+
+    new_fstring_size = len(new_name) + 1
+    new_property_size = len(new_name) + 5
+
+    replacement = (
+        struct.pack("<I", new_property_size)
+        + bytes([old_array_index])
+        + struct.pack("<I", new_fstring_size)
+        + new_name
+        + b"\x00"
+    )
+
+    return (
+        data[:property_size_pos]
+        + replacement
+        + data[position + len(old_name) + 1:]
+    )
+
+
+def build_bjpl(name, songs):
+    """Build a game-compatible BJPL from song names + Unique IDs.
+
+    The stable outer structure, playlist GUID, properties and reference prefix
+    come from the game-generated three_songs.bjpl template. The Songs array and
+    UID/index tail are rebuilt for the selected songs.
+    """
+    if not songs:
+        raise ValueError("A playlist must contain at least one song.")
+
+    template_path = RESOURCE_DIR / "playlist_research" / "references" / "three_songs.bjpl"
+    if not template_path.is_file():
+        template_path = RESOURCE_DIR / "template" / "three_songs.bjpl"
+    if not template_path.is_file():
+        raise FileNotFoundError(
+            "Could not find the base BJPL template. Expected "
+            "playlist_research/references/three_songs.bjpl or template/three_songs.bjpl."
+        )
+
+    template = template_path.read_bytes()
+    header, song_start, none = _locate_bjpl_songs(template)
+    reference_prefix = _extract_bjpl_reference_prefix(template)
+
+    entries = [
+        _build_bjpl_song_entry(reference_prefix, song["name"])
+        for song in songs
+    ]
+    entry_blob = b"".join(entries)
+    stored_array_size = 4 + len(entry_blob)
+    count_field = len(entries) * 256
+    array_section = (
+        _u32(0)
+        + _u32(stored_array_size)
+        + _u32(count_field)
+        + b"\x00"
+        + entry_blob
+    )
+
+    old_array_size = _read_u32(template, header + 4)
+    old_array_end = song_start + old_array_size - 4
+    preserved_gap = template[old_array_end:none]
+    if preserved_gap != b"\x05\x00\x00\x00":
+        raise ValueError("Base BJPL template has unexpected bytes before None.")
+
+    data = template[:header] + array_section + preserved_gap + template[none:]
+    new_none = data.find(b"None\x00", header)
+    if new_none < 0:
+        raise ValueError("None marker disappeared while rebuilding the BJPL.")
+
+    uid_tail = _build_bjpl_uid_tail(songs)
+    data = data[:new_none + len(b"None\x00")] + uid_tail
+    data = _replace_bjpl_playlist_name(data, name)
+    return bytes(data)
+
+
+def _metadata_for_playlist_song(folder_name):
+    cfg = load_config()
+    root = Path(cfg.get("imported_folder", DEFAULT_GAME_FOLDER)).resolve()
+    folder = str(folder_name or "").strip()
+    if not folder or folder in {".", ".."}:
+        raise ValueError("Playlist contains a song without an imported game folder.")
+    target = (root / folder).resolve()
+    if root not in target.parents or target == root or not target.is_dir():
+        raise ValueError(f"Imported song folder not found: {folder}")
+    meta_path = target / "Meta.json"
+    if not meta_path.is_file():
+        raise ValueError(f"Meta.json not found for imported song: {folder}")
+    metadata = json.loads(meta_path.read_text(encoding="utf-8"))
+    if "uniqueId" not in metadata:
+        raise ValueError(f"Meta.json has no uniqueId: {folder}")
+    return {
+        "name": str(metadata.get("songName") or target.name),
+        "unique_id": int(metadata["uniqueId"]),
+    }
 
 
 def export_playlist(playlist):
     target_dir = game_playlists_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
+    songs = []
+    for item in playlist.get("songs") or []:
+        songs.append(_metadata_for_playlist_song(item.get("folder")))
+    if not songs:
+        raise ValueError("Playlist has no songs.")
     filename = f"Playlist_{str(playlist['id']).upper()}.bjpl"
     target = target_dir / filename
-    songs = playlist.get("songs") or []
-    song_names = [s.get("name") or s.get("title") or "Unknown" for s in songs]
-    target.write_bytes(build_bjpl(playlist["name"], song_names))
+    target.write_bytes(build_bjpl(playlist["name"], songs))
     return target
-
 
 def list_imported_songs(folder):
     folder = Path(folder)
@@ -354,6 +558,7 @@ def list_imported_songs(folder):
 
         songs.append({
             "name": metadata.get("songName") or child.name,
+            "uniqueId": metadata.get("uniqueId"),
             "artist": safe_artist(metadata),
             "tempo": metadata.get("tempo", 112),
             "beatOffset": metadata.get("beatOffset", 0),
@@ -722,12 +927,50 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path.startswith("/api/playlists/"):
                 from urllib.parse import unquote
-                playlist_id = unquote(self.path[len("/api/playlists/"):])
-                path = playlist_file(playlist_id)
-                if not path.is_file():
-                    return self.send_json(404, {"error": "Playlist not found."})
-                path.unlink()
-                return self.send_json(200, {"ok": True})
+
+                playlist_id = unquote(
+                    self.path[len("/api/playlists/"):]
+                ).strip()
+
+                if not playlist_id:
+                    return self.send_json(
+                        400,
+                        {"error": "Invalid playlist ID."},
+                    )
+
+                # Delete the app's local playlist definition.
+                local_path = playlist_file(playlist_id)
+
+                # Exported BJPL uses exactly this deterministic filename.
+                game_path = game_playlists_dir() / (
+                    f"Playlist_{playlist_id.upper()}.bjpl"
+                )
+
+                local_deleted = False
+                game_deleted = False
+
+                if local_path.is_file():
+                    local_path.unlink()
+                    local_deleted = True
+
+                if game_path.is_file():
+                    game_path.unlink()
+                    game_deleted = True
+
+                if not local_deleted and not game_deleted:
+                    return self.send_json(
+                        404,
+                        {"error": "Playlist not found."},
+                    )
+
+                return self.send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "local_deleted": local_deleted,
+                        "game_deleted": game_deleted,
+                    },
+                )
 
             if not self.path.startswith("/api/library/"):
                 return self.send_json(404, {"error": "Not found."})
@@ -816,11 +1059,28 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.read_json()
                 playlist_id = str(data.get("id", "")).strip()
                 path = playlist_file(playlist_id)
+
                 if not path.is_file():
                     return self.send_json(404, {"error": "Playlist not found."})
+
                 playlist = json.loads(path.read_text(encoding="utf-8"))
-                target = export_playlist(playlist)
-                return self.send_json(200, {"ok": True, "path": str(target), "file": target.name})
+
+                try:
+                    target = export_playlist(playlist)
+                except Exception as exc:
+                    import traceback
+                    print("\n=== PLAYLIST EXPORT FAILED ===", flush=True)
+                    traceback.print_exc()
+                    print("=== END PLAYLIST EXPORT ERROR ===\n", flush=True)
+                    return self.send_json(
+                        500,
+                        {"error": str(exc), "stage": "BJPL export"},
+                    )
+
+                return self.send_json(
+                    200,
+                    {"ok": True, "path": str(target), "file": target.name},
+                )
 
             if self.path.startswith("/api/playlists/"):
                 from urllib.parse import unquote
