@@ -22,8 +22,12 @@ def generate_unique_song_id(existing_ids: set[int]) -> int:
 
         
 
-def get_ffmpeg_path():
-    if getattr(sys, "frozen", False):
+def get_ffmpeg_path(platform=None, executable_lookup=None):
+    """Resolve FFmpeg from the bundle on Windows or PATH on POSIX systems."""
+    platform = platform or sys.platform
+    executable_lookup = executable_lookup or shutil.which
+
+    if platform == "win32" and getattr(sys, "frozen", False):
         base = Path(sys.executable).resolve().parent
 
         # PyInstaller 6 onedir layout
@@ -34,7 +38,16 @@ def get_ffmpeg_path():
         # Fallback for older/alternate layouts
         return base / "tools" / "ffmpeg.exe"
 
-    return Path(__file__).resolve().parent.parent / "tools" / "ffmpeg.exe"
+    if platform == "win32":
+        return Path(__file__).resolve().parent.parent / "tools" / "ffmpeg.exe"
+
+    executable = executable_lookup("ffmpeg")
+    if executable:
+        return Path(executable)
+
+    raise FileNotFoundError(
+        "FFmpeg was not found on PATH. Install ffmpeg and restart the application."
+    )
 
 class GameImporter:
     """MP3/audio -> Audio.ogg + Meta.json -> game's ImportedSongs."""
@@ -169,28 +182,33 @@ class GameImporter:
             # Analyze the source audio with our standalone ArrowVortex
             # implementation before writing the game metadata.
             # beatOffset is stored by the game in milliseconds.
-            analysis = analyze_audio(input_file)
+            try:
+                analysis = analyze_audio(input_file)
+            except FileNotFoundError as exc:
+                # The current ArrowVortex detector is Windows-only and is not
+                # distributed with the repository. Import remains useful on
+                # other platforms by retaining the template's defaults.
+                print(f"WARNING: {exc} Using default tempo metadata.", flush=True)
+            else:
+                if "tempo" in metadata:
+                    metadata["tempo"] = analysis.bpm
+                if "beatOffset" in metadata:
+                    metadata["beatOffset"] = int(round(analysis.beat_offset_ms))
 
-            if "tempo" in metadata:
-                metadata["tempo"] = analysis.bpm
-            if "beatOffset" in metadata:
-                metadata["beatOffset"] = int(round(analysis.beat_offset_ms))
-
-            # Keep the game's analysis-result block synchronized too.
-            # This is useful to the game/UI and preserves the existing schema.
-            analyse_result = metadata.get("analyseResult")
-            if isinstance(analyse_result, dict):
-                analyse_result["bAnalyseSuccessful"] = True
-                analyse_result["bFoundTempo"] = True
-                analyse_result["bFoundOffset"] = True
-                analyse_result["tempo"] = analysis.bpm
-                analyse_result["beatOffset"] = int(round(analysis.beat_offset_ms))
-                analyse_result["fitQuality"] = analysis.fitness
-                analyse_result["errorCode"] = {
-                    "code": 0,
-                    "messageKey": "None",
-                    "message": "",
-                }
+                # Keep the game's analysis-result block synchronized too.
+                analyse_result = metadata.get("analyseResult")
+                if isinstance(analyse_result, dict):
+                    analyse_result["bAnalyseSuccessful"] = True
+                    analyse_result["bFoundTempo"] = True
+                    analyse_result["bFoundOffset"] = True
+                    analyse_result["tempo"] = analysis.bpm
+                    analyse_result["beatOffset"] = int(round(analysis.beat_offset_ms))
+                    analyse_result["fitQuality"] = analysis.fitness
+                    analyse_result["errorCode"] = {
+                        "code": 0,
+                        "messageKey": "None",
+                        "message": "",
+                    }
 
             meta_file = song_folder / "Meta.json"
             meta_file.write_text(

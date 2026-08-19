@@ -35,15 +35,21 @@ class YouTubeAudioProvider(AudioProvider):
             raise ValueError(f"No video ID available for: {song.title}")
 
         url = f"https://www.youtube.com/watch?v={song.video_id}"
-        safe = self._safe_name(song.title)
+        safe_id = self._safe_name(str(song.video_id))
 
         # yt-dlp downloads the best available audio stream and lets FFmpeg
         # convert it to MP3. The existing importer will then make Audio.ogg.
-        outtmpl = str(output_dir / f"{safe}.%(ext)s")
+        outtmpl = str(output_dir / f"{safe_id}.%(ext)s")
 
         options = {
-           
             "cookiesfrombrowser": ("firefox",),
+            # YouTube increasingly requires its player challenges to be
+            # evaluated before all media formats are exposed. Node is already
+            # a development prerequisite for the Electron application.
+            "js_runtimes": {"node": {}},
+            # Prefer an audio-only stream, but some music videos expose only
+            # combined streams. FFmpeg extracts the audio in either case.
+            "format": "bestaudio/best",
             "outtmpl": outtmpl,
             "noplaylist": True,
             "quiet": True,
@@ -60,13 +66,13 @@ class YouTubeAudioProvider(AudioProvider):
         with yt_dlp.YoutubeDL(options) as ydl:
             ydl.download([url])
 
-        mp3 = output_dir / f"{safe}.mp3"
+        mp3 = output_dir / f"{safe_id}.mp3"
         if mp3.exists():
             return mp3
 
         # Some yt-dlp/FFmpeg combinations may retain another audio extension.
         candidates = sorted(
-            output_dir.glob(f"{safe}.*"),
+            output_dir.glob(f"{safe_id}.*"),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )

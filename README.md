@@ -1,382 +1,224 @@
-Dead as Disco Music Manager
+# Dead as Disco Music Manager
 
+An unofficial desktop companion for searching, previewing, batching, and preparing custom music for **Dead as Disco**.
 
+> [!IMPORTANT]
+> Only download and import audio that you are permitted to use. This community project is not affiliated with or endorsed by the developers or publishers of Dead as Disco.
 
-A desktop utility designed to make custom music management in Dead as Disco faster and more convenient.
+## What it does
 
+- Searches YouTube Music and previews results in the app.
+- Builds a multi-song import queue.
+- Downloads and converts each selection to the game's `Audio.ogg` format.
+- Generates a `Meta.json` file beside every imported song.
+- Keeps imported songs available for playback and playlist management.
+- Supports Windows and Linux development, including Steam/Proton on Bazzite.
 
+Each completed song has this structure:
 
-About
+```text
+ImportedSongs/
+└── Song Name/
+    ├── Audio.ogg
+    └── Meta.json
+```
 
+## Requirements
 
+- [Node.js 22](https://nodejs.org/)
+- npm
+- Python 3
+- FFmpeg (see the platform notes below)
+- Dead as Disco installed through Steam
 
-Dead as Disco is a combat-and-music game where combat is synchronized with the music. The game allows players to add their own music, but its built-in music-import workflow can become inconvenient when working with a large number of songs.
+The current ArrowVortex tempo detector is a Windows executable and is not included in this repository. When it is unavailable, imports still complete using the template tempo and beat-offset values.
 
+## Install and run
 
+Clone the repository, enter it, and then follow the instructions for your platform.
 
-Normally, custom music has to be added one song at a time. For each song, the user has to go through the music-import process and allow the game to determine the song's tempo and offset.
+### Linux / Bazzite
 
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+npm install
+npm --prefix frontend install
+npm start
+```
 
+On Fedora/Bazzite, confirm that FFmpeg is available before starting:
 
-This becomes especially inconvenient when adding a large music library.
+```bash
+ffmpeg -version
+```
 
+### Windows
 
+From PowerShell:
 
-For example, adding 20 songs requires repeatedly performing the same process 20 times.
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+npm install
+npm --prefix frontend install
+npm start
+```
 
+The current Windows importer first expects `tools\ffmpeg.exe`. Place an FFmpeg executable there and also make FFmpeg available on `PATH` for yt-dlp post-processing.
 
+The app builds the React frontend, starts the Python backend, and opens Electron. A second DevTools window also opens during development; this is expected.
 
-Dead as Disco Music Manager was created to simplify this workflow.
+## Prepare songs in the manager
 
+### 1. Choose an output folder
 
+Open **Settings**, select **Choose Folder**, and choose where the game-ready song folders should be written. The selection saves immediately for the current session and is intentionally cleared when the app closes.
 
-What This Project Does
+<p align="center">
+  <img src="guide_images/first_go_to_Setting_and_set_path_to_save.png" alt="Music Manager settings with the Choose Folder button" width="900">
+</p>
 
+For direct installation, use the game's `ImportedSongs` directory.
 
+**Windows**
 
-The application provides a more automated workflow for adding and managing custom music.
+```text
+%LOCALAPPDATA%\Pagoda\Saved\ImportedSongs
+```
 
+**Steam/Proton on Linux**
 
+Dead as Disco has Steam App ID `3404260`. In the default Steam library, its directory is:
 
-🎵 Batch Music Import
+```text
+~/.local/share/Steam/steamapps/compatdata/3404260/pfx/drive_c/users/steamuser/AppData/Local/Pagoda/Saved/ImportedSongs
+```
 
+If the game is installed in another Steam library, begin at that library's `steamapps/compatdata/3404260` directory instead. Launch Dead as Disco at least once so Proton creates the prefix. Create `ImportedSongs` if it does not exist.
 
+You may instead choose a normal music folder, such as `~/Music/DeadAsDisco`. If you do, you must locate that folder from Dead as Disco's in-game file browser later.
 
-Instead of adding songs one at a time, the application allows the user to process multiple songs in a single operation.
+### 2. Search and preview
 
+Open **Search**, enter a song or artist, and select **Search**. Use the play button to verify a result, then select **Add** to place it in the queue.
 
+<p align="center">
+  <img src="guide_images/search_your_song_in_app.png" alt="Search results and preview controls in the Music Manager" width="900">
+</p>
 
-This makes it much easier to add an entire collection of music.
+### 3. Import the queue
 
+Open **Queue**, arrange or remove selections if necessary, and select **Import Songs to Game**. Keep the app open while it downloads, converts, and writes every song.
 
+<p align="center">
+  <img src="guide_images/batch_import_now_go_to_game.png" alt="Three songs ready for batch import" width="900">
+</p>
 
-🎧 Music Acquisition
+Wait until every queue item reports that it was imported. Resolve any reported failure before opening the game.
 
+## Set up the songs in Dead as Disco
 
+Close Dead as Disco before changing its music files. Once the manager finishes, start or restart the game so it can refresh its music data.
 
-The application can acquire music directly instead of requiring the user to manually obtain and prepare every song beforehand.
+### 1. Enter Infinite Disco
 
+From level selection, choose **Infinite Disco**.
 
+<p align="center">
+  <img src="guide_images/level_select.jpg" alt="Infinite Disco selected on the Dead as Disco level screen" width="900">
+</p>
 
-The music can then be processed and imported into the game's music system.
+### 2. Open Custom mode
 
+Select **Custom** from the Infinite Disco mode screen.
 
+<p align="center">
+  <img src="guide_images/click_custom.jpg" alt="Custom mode selected in Infinite Disco" width="900">
+</p>
 
-⚙️ Automatic Tempo \& Offset Detection
+### 3. Add your music
 
+Select **Add My Music** above the song list.
 
+<p align="center">
+  <img src="guide_images/select_add_song.jpg" alt="Add My Music button in the Custom challenge screen" width="900">
+</p>
 
-The application automatically analyzes the imported music and determines its:
+### 4. Locate the output folder
 
+Choose the drive containing the folder selected in the Music Manager.
 
+<p align="center">
+  <img src="guide_images/find_drive.jpg" alt="Drive selection in the Dead as Disco file browser" width="900">
+</p>
 
-BPM / tempo
+> [!NOTE]
+> Under Proton, Windows-style drive letters are mappings into Linux. `Z:` commonly exposes the Linux filesystem, while other drive letters may represent mounted Steam libraries or removable disks. The exact letter depends on your Proton prefix—choose the one that leads to your selected output folder.
 
-Music offset
+Open the output directory and then the folder named after the song.
 
+<p align="center">
+  <img src="guide_images/find_directory.jpg" alt="Generated song folders shown in the Dead as Disco file browser" width="900">
+</p>
 
+Select `Audio.ogg`.
 
-The detection is designed to closely match the values produced by the game itself.
+<p align="center">
+  <img src="guide_images/find_song.jpg" alt="Audio.ogg selected inside a generated song folder" width="900">
+</p>
 
+### 5. Review and save the song
 
+Review the song name, artist, tempo, and beat offset. Edit them if needed, then select **Save to Song List**.
 
-The results are highly accurate in most cases, although detection may occasionally differ slightly from the game's values.
+<p align="center">
+  <img src="guide_images/name_your_song.jpg" alt="Dead as Disco song metadata and Save to Song List button" width="900">
+</p>
 
+Repeat the in-game registration for any generated song that does not already appear in the song list. Keep the generated source folders in place; moving or deleting them can require adding the songs again.
 
+## Recommended workflow
 
-📥 Automatic Import
+1. Close Dead as Disco.
+2. Start the Music Manager with `npm start`.
+3. Choose an output folder in Settings.
+4. Search, preview, and add songs to the queue.
+5. Import the entire queue and wait for completion.
+6. Start Dead as Disco.
+7. Open Infinite Disco → Custom → Add My Music.
+8. Register any songs that are not already listed.
 
+## Development
 
+Run all automated tests:
 
-After processing, the application handles the necessary steps to import the music into the game's music library.
+```bash
+npm test
+```
 
+Build only the frontend:
 
+```bash
+npm run frontend:build
+```
 
-This removes much of the repetitive manual work involved in adding custom songs.
+The project uses an Electron/React frontend, a Python HTTP backend, yt-dlp for permitted media acquisition, FFmpeg for audio conversion, and small platform adapters for Windows and Linux behavior.
 
+## Current limitations
 
+- Dead as Disco must be restarted after filesystem changes.
+- The output folder must be selected again each time the manager starts.
+- Native Linux ArrowVortex tempo analysis is not yet available.
+- Packaged Linux distribution is not yet configured; Linux development runs from source.
+- Playlist export remains experimental and should be verified in-game.
 
-📋 Playlist Creation
+## Project status
 
+This project is under active development. Contributions should remain small, cross-platform, testable, and easy to review.
 
+## License
 
-The application also provides functionality for creating playlists for the game.
-
-
-
-This allows users to:
-
-
-
-Select multiple songs.
-
-Create a playlist.
-
-Import the playlist into the game.
-
-Start the game with the prepared music library.
-
-
-
-This makes managing larger collections of custom music significantly more convenient.
-
-
-
-Typical Workflow
-
-
-
-The intended workflow is:
-
-
-
-Select / acquire music
-
-&#x20;       ↓
-
-Batch music processing
-
-&#x20;       ↓
-
-Tempo \& offset detection
-
-&#x20;       ↓
-
-Automatic game import
-
-&#x20;       ↓
-
-Create playlist (optional)
-
-&#x20;       ↓
-
-Start Dead as Disco
-
-&#x20;       ↓
-
-Play with the imported music
-
-
-
-Instead of manually repeating the game's music-import process for every song, the application automates the majority of these steps.
-
-
-
-Important: Restart Required
-
-
-
-The application is intended to be used before starting the game.
-
-
-
-The game needs to refresh its music data after changes have been made.
-
-
-
-Therefore:
-
-
-
-Live changes are not currently supported.
-
-
-
-After using the Music Manager, the game should be restarted before the newly imported music or playlists are expected to appear.
-
-
-
-Recommended workflow
-
-
-
-Either:
-
-
-
-Close game
-
-&#x20;  ↓
-
-Run Music Manager
-
-&#x20;  ↓
-
-Import / process music
-
-&#x20;  ↓
-
-Create playlists
-
-&#x20;  ↓
-
-Start game
-
-
-
-or:
-
-
-
-Run Music Manager
-
-&#x20;  ↓
-
-Make all required changes
-
-&#x20;  ↓
-
-Start / restart game
-
-Why This Project?
-
-
-
-Adding a few custom songs manually may not be a major problem.
-
-
-
-However, when building a larger custom music library, repeatedly performing the same process becomes time-consuming.
-
-
-
-This project aims to turn that process from:
-
-
-
-Song 1 → configure → confirm
-
-Song 2 → configure → confirm
-
-Song 3 → configure → confirm
-
-Song 4 → configure → confirm
-
-...
-
-
-
-into a much more automated workflow:
-
-
-
-Select multiple songs
-
-&#x20;       ↓
-
-Process automatically
-
-&#x20;       ↓
-
-Import automatically
-
-&#x20;       ↓
-
-Create playlist
-
-&#x20;       ↓
-
-Start the game
-
-Features
-
-&#x20;Batch music processing
-
-&#x20;Automatic BPM detection
-
-&#x20;Automatic offset detection
-
-&#x20;Automatic music importing
-
-&#x20;Music acquisition
-
-&#x20;Game playlist generation
-
-&#x20;Electron-based desktop interface
-
-&#x20;ArrowVortex-based audio analysis
-
-&#x20;Support for processing multiple songs
-
-&#x20;Live in-game updates without restarting
-
-Technology
-
-
-
-The project currently consists of several components, including:
-
-
-
-Electron — desktop application and user interface
-
-JavaScript / React — frontend
-
-Python — backend and audio/game-data processing
-
-ArrowVortex analysis — BPM and offset detection
-
-Audio processing tools
-
-Game music and playlist data processing
-
-Current Limitations
-
-Game restart required
-
-
-
-Changes made by the application are not reflected in an already-running game.
-
-
-
-The game must be restarted after importing or modifying music.
-
-
-
-Detection is not guaranteed to be perfect
-
-
-
-The tempo and offset detection is designed to closely reproduce the game's behavior and is highly accurate in most cases.
-
-
-
-However, some songs may produce slightly different results from the game's own detection.
-
-
-
-Music compatibility
-
-
-
-The application is designed around the music and data structures used by Dead as Disco, so its functionality is specifically intended for this game.
-
-
-
-Project Status
-
-
-
-This project is currently under development.
-
-
-
-The main goal is to make custom music management for Dead as Disco faster, more automated, and more convenient, particularly for users who want to manage larger music collections.
-
-
-
-Disclaimer
-
-
-
-This project is an independent community-made tool and is not affiliated with or endorsed by the developers or publishers of Dead as Disco.
-
-
-
-License
-
-
-
-License information will be added later.
-
+No license has been selected yet.
