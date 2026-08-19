@@ -20,7 +20,7 @@ DOWNLOADS_DIR = APP_DATA_DIR / "downloads"
 DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
 APP_TITLE = "Game Music Manager"
 CONFIG_FILE = Path("config.json")
-DEFAULT_GAME_FOLDER = r"C:\Users\dk083\AppData\Local\Pagoda\Saved\ImportedSongs"
+DEFAULT_GAME_FOLDER = ""
 
 def load_config():
     try:

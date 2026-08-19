@@ -34,8 +34,6 @@ else:
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-CONFIG_FILE = DATA_DIR / "config.json"
-
 DOWNLOADS_DIR = DATA_DIR / "downloads"
 OUTPUT_DIR = DATA_DIR / "output"
 PREVIEW_DIR = DATA_DIR / "preview"
@@ -56,9 +54,7 @@ PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
 
 TEMPLATE_DIR = RESOURCE_DIR / "template"
 
-DEFAULT_GAME_FOLDER = (
-    r"C:\Users\dk083\AppData\Local\Pagoda\Saved\ImportedSongs"
-)
+DEFAULT_GAME_FOLDER = ""
 
 searcher = YouTubeMusicSearch()
 provider = YouTubeAudioProvider()
@@ -66,23 +62,21 @@ provider = YouTubeAudioProvider()
 jobs = {}
 jobs_lock = threading.Lock()
 import_lock = threading.Lock()
+_session_imported_folder = DEFAULT_GAME_FOLDER
 
 
 def load_config():
-    try:
-        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        if not data.get("imported_folder"):
-            data["imported_folder"] = DEFAULT_GAME_FOLDER
-        return data
-    except Exception:
-        return {"imported_folder": DEFAULT_GAME_FOLDER}
+    return {"imported_folder": _session_imported_folder}
 
 
-def save_config(data):
-    CONFIG_FILE.write_text(
-        json.dumps(data, indent=4, ensure_ascii=False),
-        encoding="utf-8",
-    )
+def configured_import_folder():
+    value = _session_imported_folder.strip()
+    return Path(value) if value else None
+
+
+def set_configured_import_folder(folder):
+    global _session_imported_folder
+    _session_imported_folder = str(folder).strip()
 
 
 def song_to_dict(song):
@@ -218,6 +212,18 @@ def cache_preview(song):
     }
     save_preview_manifest(manifest)
     return destination
+
+
+def acquire_import_audio(song):
+    """Reuse cached preview audio or download and cache it for importing."""
+    cached = preview_path(song.video_id)
+    if cached.is_file():
+        return cached, False
+
+    downloaded = provider.download(song, DOWNLOADS_DIR)
+    preview_destination = PREVIEW_DIR / downloaded.name
+    shutil.copy2(downloaded, preview_destination)
+    return downloaded, True
 
 
 def playlist_file(playlist_id):
@@ -497,8 +503,10 @@ def build_bjpl(name, songs):
 
 
 def _metadata_for_playlist_song(folder_name):
-    cfg = load_config()
-    root = Path(cfg.get("imported_folder", DEFAULT_GAME_FOLDER)).resolve()
+    configured_folder = configured_import_folder()
+    if configured_folder is None:
+        raise ValueError("ImportedSongs folder is not configured.")
+    root = configured_folder.resolve()
     folder = str(folder_name or "").strip()
     if not folder or folder in {".", ".."}:
         raise ValueError("Playlist contains a song without an imported game folder.")
@@ -571,7 +579,15 @@ def list_imported_songs(folder):
 
 def import_worker(job_id, songs):
     with import_lock:
-        folder = Path(load_config().get("imported_folder", DEFAULT_GAME_FOLDER))
+        folder = configured_import_folder()
+
+        if folder is None:
+            set_job(
+                job_id,
+                state="failed",
+                error="ImportedSongs folder is not configured.",
+            )
+            return
 
         if not folder.exists():
             set_job(
@@ -606,6 +622,7 @@ def import_worker(job_id, songs):
             )
 
             downloaded_path = None
+            downloaded_for_import = False
 
             try:
                 from types import SimpleNamespace
@@ -620,16 +637,8 @@ def import_worker(job_id, songs):
                     local_path=None,
                 )
 
-                downloaded_path = provider.download(
-                    obj,
-                    DOWNLOADS_DIR,
-                )
-
-                # Keep a copy for the in-app player. The game still receives
-                # its normal Audio.ogg; the preview cache lives outside the
-                # game folder and does not change Meta.json.
-                preview_destination = PREVIEW_DIR / downloaded_path.name
-                shutil.copy2(downloaded_path, preview_destination)
+                downloaded_path, downloaded_for_import = acquire_import_audio(obj)
+                preview_destination = preview_path(obj.video_id)
 
                 item_state["status"] = "analyzing"
                 set_job(
@@ -673,10 +682,11 @@ def import_worker(job_id, songs):
 
                     # Only remove the temporary online download after the
                     # importer verified Audio.ogg + Meta.json in the game folder.
-                    try:
-                        downloaded_path.unlink()
-                    except OSError:
-                        pass
+                    if downloaded_for_import:
+                        try:
+                            downloaded_path.unlink()
+                        except OSError:
+                            pass
                 else:
                     skipped_count += skipped
                     item_state["status"] = "skipped"
@@ -879,14 +889,10 @@ class Handler(BaseHTTPRequestHandler):
 
             if self.path == "/api/library":
                 cfg = load_config()
-                songs = list_imported_songs(
-                    cfg.get("imported_folder", DEFAULT_GAME_FOLDER)
-                )
+                folder = configured_import_folder()
+                songs = list_imported_songs(folder) if folder else []
                 return self.send_json(200, {
-                    "folder": cfg.get(
-                        "imported_folder",
-                        DEFAULT_GAME_FOLDER,
-                    ),
+                    "folder": cfg.get("imported_folder", DEFAULT_GAME_FOLDER),
                     "songs": songs,
                 })
 
@@ -981,8 +987,10 @@ class Handler(BaseHTTPRequestHandler):
             if not folder_name or folder_name in {".", ".."}:
                 return self.send_json(400, {"error": "Invalid song folder."})
 
-            cfg = load_config()
-            root = Path(cfg.get("imported_folder", DEFAULT_GAME_FOLDER)).resolve()
+            configured_folder = configured_import_folder()
+            if configured_folder is None:
+                return self.send_json(400, {"error": "ImportedSongs folder is not configured."})
+            root = configured_folder.resolve()
             target = (root / folder_name).resolve()
 
             # Never allow deleting outside ImportedSongs.
@@ -1027,10 +1035,8 @@ class Handler(BaseHTTPRequestHandler):
                         {"error": "ImportedSongs folder is empty."},
                     )
 
-                cfg = load_config()
-                cfg["imported_folder"] = folder
-                save_config(cfg)
-                return self.send_json(200, cfg)
+                set_configured_import_folder(folder)
+                return self.send_json(200, load_config())
 
             if self.path == "/api/preview":
                 data = self.read_json()
