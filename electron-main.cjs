@@ -2,6 +2,10 @@ const { app, BrowserWindow, dialog } = require("electron");
 const { spawn } = require("child_process");
 const path = require("path");
 const http = require("http");
+const {
+    getDevelopmentPythonPath,
+    prependToPath,
+} = require("./backend-launcher.cjs");
 
 let mainWindow = null;
 let backendProcess = null;
@@ -75,12 +79,7 @@ function spawnBackend() {
     }
 
     if (!isPackaged) {
-        const pythonPath = path.join(
-            __dirname,
-            ".venv",
-            "Scripts",
-            "python.exe"
-        );
+        const pythonPath = getDevelopmentPythonPath(__dirname);
 
         const backendScript = path.join(
             __dirname,
@@ -94,7 +93,7 @@ function spawnBackend() {
 
         const env = {
             ...process.env,
-            PATH: `${runtimePath};${process.env.PATH || ""}`,
+            PATH: prependToPath(runtimePath, process.env.PATH),
         };
 
         console.log("Starting development backend...");

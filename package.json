@@ -9,6 +9,7 @@
     "frontend:build": "npm --prefix frontend run build",
     "electron": "electron .",
     "start": "npm run frontend:build && electron .",
+    "test": "node --test",
     "dist": "npm run frontend:build && electron-builder --win nsis"
   },
   "devDependencies": {
@@ -26,6 +27,7 @@
 
     "files": [
       "electron-main.cjs",
+      "backend-launcher.cjs",
       "package.json"
     ],
 
